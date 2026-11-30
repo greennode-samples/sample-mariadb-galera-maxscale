@@ -1,0 +1,94 @@
+# MariaDB Galera (3 nodes, synchronous multi-master) behind MaxScale (read/write split) on one Docker host.
+# Start:  cp example.env .env  (set the 3 passwords)  &&  docker compose up -d --wait
+# Test:   ./test.sh
+# Connect from the host: publish MaxScale 4006 (see README) and use user "app", database "sample".
+name: galera-ha
+
+x-db: &db
+  build:
+    context: .
+    args:
+      MARIADB_IMAGE: ${MARIADB_IMAGE:-mariadb:11.4}
+  image: galera-sample:local
+  restart: unless-stopped
+  networks: [ha]
+  entrypoint: ["/galera-entrypoint.sh"]
+  environment: &db-env
+    MARIADB_ROOT_PASSWORD: ${ROOT_PASSWORD:?Set ROOT_PASSWORD in .env}
+    APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+    MAXSCALE_PASSWORD: ${MAXSCALE_PASSWORD:?Set MAXSCALE_PASSWORD in .env}
+    GALERA_NODES: ${GALERA_NODES:-galera-1,galera-2,galera-3}
+  volumes: &db-vol
+    - ./galera.cnf:/etc/mysql/conf.d/galera.cnf:ro
+    - ./init:/docker-entrypoint-initdb.d:ro
+    - ./galera-entrypoint.sh:/galera-entrypoint.sh:ro
+  healthcheck:
+    test: ["CMD-SHELL", "mariadb -h127.0.0.1 -uroot -p$$MARIADB_ROOT_PASSWORD -e \"SHOW STATUS LIKE 'wsrep_ready'\" | grep -q ON"]
+    interval: 5s
+    timeout: 5s
+    retries: 30
+    start_period: 20s
+
+services:
+  # galera-1 bootstraps the cluster on its FIRST start only; afterwards it joins like any other node.
+  galera-1:
+    <<: *db
+    hostname: galera-1
+    environment:
+      <<: *db-env
+      BOOTSTRAP: "1"
+    volumes: ["galera1-data:/var/lib/mysql", "./galera.cnf:/etc/mysql/conf.d/galera.cnf:ro", "./init:/docker-entrypoint-initdb.d:ro", "./galera-entrypoint.sh:/galera-entrypoint.sh:ro"]
+
+  galera-2:
+    <<: *db
+    hostname: galera-2
+    depends_on:
+      galera-1: {condition: service_healthy}
+    volumes: ["galera2-data:/var/lib/mysql", "./galera.cnf:/etc/mysql/conf.d/galera.cnf:ro", "./init:/docker-entrypoint-initdb.d:ro", "./galera-entrypoint.sh:/galera-entrypoint.sh:ro"]
+
+  galera-3:
+    <<: *db
+    hostname: galera-3
+    depends_on:
+      galera-1: {condition: service_healthy}
+    volumes: ["galera3-data:/var/lib/mysql", "./galera.cnf:/etc/mysql/conf.d/galera.cnf:ro", "./init:/docker-entrypoint-initdb.d:ro", "./galera-entrypoint.sh:/galera-entrypoint.sh:ro"]
+
+  maxscale:
+    image: ${MAXSCALE_IMAGE:-mariadb/maxscale:24.02}
+    restart: unless-stopped
+    networks: [ha]
+    depends_on:
+      galera-1: {condition: service_healthy}
+      galera-2: {condition: service_healthy}
+      galera-3: {condition: service_healthy}
+    environment:
+      MAXSCALE_PASSWORD: ${MAXSCALE_PASSWORD}
+      GALERA_NODES: ${GALERA_NODES:-galera-1,galera-2,galera-3}
+    volumes:
+      - ./maxscale-entrypoint.sh:/maxscale-entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/maxscale-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "maxctrl list servers >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # ports: ["4006:4006"]   # uncomment to reach MaxScale from outside Docker
+
+  # Failover test client (run by ./test.sh)
+  tester:
+    image: ${PYTHON_IMAGE:-python:3.12-slim}
+    profiles: ["test"]
+    networks: [ha]
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD}
+    volumes:
+      - ./tester:/app:ro
+    command: ["sh", "-c", "pip install -q --no-cache-dir 'pymysql>=1.1,<2' && python /app/failover_test.py"]
+
+volumes:
+  galera1-data: {}
+  galera2-data: {}
+  galera3-data: {}
+
+networks:
+  ha: {}

@@ -1,0 +1,41 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 2"   # weekly: catches upstream image or behavior changes early
+jobs:
+  failover-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare env file
+        run: |
+          cp example.env .env
+          sed -i "s/^ROOT_PASSWORD=.*/ROOT_PASSWORD=ci$(openssl rand -hex 6)/" .env
+          sed -i "s/^APP_PASSWORD=.*/APP_PASSWORD=ci$(openssl rand -hex 6)/" .env
+          sed -i "s/^MAXSCALE_PASSWORD=.*/MAXSCALE_PASSWORD=ci$(openssl rand -hex 6)/" .env
+      - name: Start cluster
+        run: |
+          start=$(date +%s)
+          docker compose up -d --build --wait
+          echo "cluster start time: $(( $(date +%s) - start )) s"
+          docker compose ps -a
+      - name: Smoke test (size = 3, read/write through MaxScale)
+        run: |
+          set -a; . ./.env; set +a
+          size=$(docker compose exec -T galera-2 mariadb -uroot -p"$ROOT_PASSWORD" -N -e "SHOW STATUS LIKE 'wsrep_cluster_size'" | awk '{print $2}')
+          echo "wsrep_cluster_size=$size"
+          [ "$size" = "3" ]
+          docker compose run --rm -T --entrypoint python \
+            -e APP_PASSWORD tester -c "import subprocess,sys;subprocess.check_call([sys.executable,'-m','pip','install','-q','pymysql>=1.1,<2']);import pymysql;c=pymysql.connect(host='maxscale',port=4006,user='app',password=__import__('os').environ['APP_PASSWORD'],database='sample',autocommit=True);k=c.cursor();k.execute('CREATE TABLE IF NOT EXISTS smoke (id INT PRIMARY KEY)');k.execute('INSERT INTO smoke VALUES (1)');k.execute('SELECT COUNT(*) FROM smoke');n=k.fetchone()[0];print('smoke rows',n);sys.exit(0 if n==1 else 1)"
+      - name: Failover test
+        run: ./test.sh
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color galera-1
+          docker compose logs --no-color --tail 80 galera-2 galera-3 maxscale

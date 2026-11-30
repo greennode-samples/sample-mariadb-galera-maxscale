@@ -1,0 +1,12 @@
+[mysqld]
+bind-address=0.0.0.0
+binlog_format=ROW
+default_storage_engine=InnoDB
+innodb_autoinc_lock_mode=2
+innodb_buffer_pool_size=128M
+
+wsrep_on=ON
+wsrep_provider=/usr/lib/galera/libgalera_smm.so
+wsrep_cluster_name=galera-sample
+wsrep_sst_method=rsync
+# wsrep_cluster_address, wsrep_node_address and wsrep_node_name are set by galera-entrypoint.sh
