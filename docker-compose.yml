@@ -5,11 +5,10 @@
 name: galera-ha
 
 x-db: &db
-  build:
-    context: .
-    args:
-      MARIADB_IMAGE: ${MARIADB_IMAGE:-mariadb:11.4}
+  # The image is built once, by galera-1 only. Three parallel builds of the same tag can produce
+  # different image IDs and make Compose recreate the nodes on the next "up".
   image: galera-sample:local
+  pull_policy: never
   restart: unless-stopped
   networks: [ha]
   entrypoint: ["/galera-entrypoint.sh"]
@@ -33,6 +32,10 @@ services:
   # galera-1 bootstraps the cluster on its FIRST start only; afterwards it joins like any other node.
   galera-1:
     <<: *db
+    build:
+      context: .
+      args:
+        MARIADB_IMAGE: ${MARIADB_IMAGE:-mariadb:11.4}
     hostname: galera-1
     environment:
       <<: *db-env
