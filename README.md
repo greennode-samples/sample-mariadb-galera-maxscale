@@ -27,6 +27,8 @@ PASS  stopped node rejoined (size = 3)
 Measured on GitHub-hosted runners (2026-11-30): cluster start 55-76 s (including image build), longest write gap
 during failover 1.2-2.1 s, 0 acknowledged writes lost.
 
+Also verified on a GreenNode vServer (Ubuntu 24.04, 2026-11-30), cloned from this repository and run with the quick start above: all four checks passed, longest write gap 1.1 s, 0 acknowledged writes lost, the stopped node rejoined (cluster size 3).
+
 ## Connect your application
 
 Point the application at MaxScale, never at one database node:
