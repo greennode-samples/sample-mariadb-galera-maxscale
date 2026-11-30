@@ -8,5 +8,11 @@ ARGS="--wsrep-cluster-address=gcomm://${GALERA_NODES} --wsrep-node-address=$(hos
 if [ "${BOOTSTRAP:-0}" = "1" ] && [ ! -d /var/lib/mysql/mysql ]; then
   ARGS="$ARGS --wsrep-new-cluster"
 fi
+# FORCE_BOOTSTRAP=1 (galera-1 only): recover after a full outage. Marks this node's data as safe to bootstrap.
+if [ "${FORCE_BOOTSTRAP:-0}" = "1" ] && [ -f /var/lib/mysql/grastate.dat ]; then
+  sed 's/^safe_to_bootstrap:.*/safe_to_bootstrap: 1/' /var/lib/mysql/grastate.dat > /tmp/grastate.dat
+  cat /tmp/grastate.dat > /var/lib/mysql/grastate.dat   # keep owner and mode of the original file
+  ARGS="$ARGS --wsrep-new-cluster"
+fi
 # shellcheck disable=SC2086
 exec docker-entrypoint.sh mariadbd $ARGS

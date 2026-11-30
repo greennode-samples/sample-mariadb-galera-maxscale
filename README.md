@@ -49,7 +49,15 @@ make `maxscale` depend on it, and list it in `GALERA_NODES` in `.env`. Keep an o
 ## Notes
 
 - **First start vs restart:** `galera-1` bootstraps the cluster only when its data directory is empty. After that every node joins the running cluster.
-- **Full outage** (all three nodes down): start the node with the most recent data first. Galera records this in `grastate.dat` (`safe_to_bootstrap: 1`); set that on the chosen node's volume and start it with `--wsrep-new-cluster`, then start the others.
+- **Full outage** (all three nodes down, or all recreated at once, e.g. by `up --build` after a Dockerfile change): Galera will not bootstrap on its own and `galera-1` restarts in a loop. Pick the node with the most recent data (the default recovery below uses `galera-1`; check `seqno` in each volume's `grastate.dat` if unsure), then:
+  ```bash
+  docker compose down                                # keeps the volumes
+  FORCE_BOOTSTRAP=1 docker compose up -d --wait galera-1
+  FORCE_BOOTSTRAP=1 docker compose up -d --wait      # starts the other nodes and MaxScale
+  docker compose up -d galera-1                      # drop the flag; galera-1 rejoins the running cluster
+  ```
+  CI runs this procedure after the failover test.
+- **Rebuilding the image** recreates all three nodes at once. After the first start, change the image one node at a time (`docker compose up -d --build galera-2`, wait until healthy, then the next).
 - **State transfer** uses `rsync`, which blocks the donor node while a new node joins. For large datasets use `mariabackup`.
 - Passwords are placed into SQL strings by `init/10-users.sh`; use letters and digits only.
 

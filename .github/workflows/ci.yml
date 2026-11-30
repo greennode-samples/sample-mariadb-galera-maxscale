@@ -33,6 +33,18 @@ jobs:
             -e APP_PASSWORD tester -c "import subprocess,sys;subprocess.check_call([sys.executable,'-m','pip','install','-q','pymysql>=1.1,<2']);import pymysql;c=pymysql.connect(host='maxscale',port=4006,user='app',password=__import__('os').environ['APP_PASSWORD'],database='sample',autocommit=True);k=c.cursor();k.execute('CREATE TABLE IF NOT EXISTS smoke (id INT PRIMARY KEY)');k.execute('INSERT INTO smoke VALUES (1)');k.execute('SELECT COUNT(*) FROM smoke');n=k.fetchone()[0];print('smoke rows',n);sys.exit(0 if n==1 else 1)"
       - name: Failover test
         run: ./test.sh
+      - name: Full outage recovery
+        run: |
+          set -a; . ./.env; set +a
+          docker compose down
+          export FORCE_BOOTSTRAP=1
+          docker compose up -d --wait galera-1
+          docker compose up -d --wait
+          unset FORCE_BOOTSTRAP
+          size=$(docker compose exec -T galera-2 mariadb -uroot -p"$ROOT_PASSWORD" -N -e "SHOW STATUS LIKE 'wsrep_cluster_size'" | awk '{print $2}')
+          rows=$(docker compose exec -T galera-2 mariadb -uroot -p"$ROOT_PASSWORD" -N -e "SELECT COUNT(*) FROM sample.t")
+          echo "after full outage: size=$size rows=$rows"
+          [ "$size" = "3" ] && [ "$rows" -gt 0 ]
       - name: Diagnostics on failure
         if: failure()
         run: |

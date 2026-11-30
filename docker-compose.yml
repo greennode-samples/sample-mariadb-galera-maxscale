@@ -37,6 +37,7 @@ services:
     environment:
       <<: *db-env
       BOOTSTRAP: "1"
+      FORCE_BOOTSTRAP: ${FORCE_BOOTSTRAP:-0}   # full-outage recovery only, see README
     volumes: ["galera1-data:/var/lib/mysql", "./galera.cnf:/etc/mysql/conf.d/galera.cnf:ro", "./init:/docker-entrypoint-initdb.d:ro", "./galera-entrypoint.sh:/galera-entrypoint.sh:ro"]
 
   galera-2:
