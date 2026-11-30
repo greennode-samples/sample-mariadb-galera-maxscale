@@ -14,7 +14,9 @@ cluster_size() {
   $DC exec -T galera-2 mariadb -uroot -p"$ROOT_PASSWORD" -N -e "SHOW STATUS LIKE 'wsrep_cluster_size'" 2>/dev/null | awk '{print $2}'
 }
 
-$DC up -d --build --wait >/dev/null
+# No --build here: rebuilding the image recreates all three DB nodes at once (a full cluster restart,
+# which Galera cannot bootstrap by itself). Run "docker compose up -d --build --wait" once beforehand.
+$DC up -d --wait >/dev/null
 for _ in $(seq 1 30); do [ "$(cluster_size)" = "3" ] && break; sleep 2; done
 echo "==> cluster size: $(cluster_size)"
 
